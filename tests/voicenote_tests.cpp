@@ -572,6 +572,21 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!settings->property("visible").toBool());
 
+        // Compact width collapses sidebar into an overlay so the stage keeps full width.
+        auto *sidebar = item(window->contentItem(), "sidebar");
+        auto *recorder = item(window->contentItem(), "recorderPage");
+        QVERIFY(sidebar && recorder);
+        QTRY_VERIFY(sidebar->isVisible());
+        window->resize(645, 718);
+        QTRY_VERIFY(window->property("compact").toBool());
+        QTRY_VERIFY(!sidebar->isVisible());
+        QTRY_VERIFY(recorder->width() >= 640);
+        QTest::keyClick(window, 'L');
+        QTRY_VERIFY(sidebar->isVisible());
+        QCOMPARE(recorder->width(), qreal(645));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!sidebar->isVisible());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

@@ -5,10 +5,10 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
-    width: 1080
-    height: 700
-    minimumWidth: 760
-    minimumHeight: 500
+    width: 960
+    height: 680
+    minimumWidth: 420
+    minimumHeight: 460
     visible: true
     title: "VoiceNote"
     color: theme.background
@@ -47,8 +47,14 @@ ApplicationWindow {
     property double trimStartMs: 0
     property double trimEndMs: 0
     property int detailTab: 0 // 0 = Bookmarks, 1 = Transcript
+    readonly property bool compact: win.width < 760
+    readonly property int sidebarWidth: Math.round(Math.max(248, Math.min(288, win.width * 0.27)))
     property bool sidebarVisible: true
+    property bool drawerOpen: false
+    readonly property bool sidebarShown: win.compact ? win.drawerOpen : win.sidebarVisible
     property string playbackError: ""
+
+    onCompactChanged: if (!compact) drawerOpen = false
 
     readonly property bool isPlaying: Boolean(audioLoader.item && audioLoader.item["playing"])
     readonly property double currentDurationMs: {
@@ -219,9 +225,25 @@ ApplicationWindow {
         saveDialog.open()
     }
 
+    function toggleSidebar() {
+        if (win.compact)
+            win.drawerOpen = !win.drawerOpen
+        else
+            win.sidebarVisible = !win.sidebarVisible
+    }
+
+    function openSidebar() {
+        if (win.compact)
+            win.drawerOpen = true
+        else
+            win.sidebarVisible = true
+    }
+
     function requestNewRecording() {
         if (backend.hasUnsavedRecording)
             return
+        if (win.compact)
+            win.drawerOpen = false
         if (audioLoader.item && isPlaying)
             audioLoader.item.pause()
         backend.clearSelection()
@@ -363,9 +385,9 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "N"; enabled: !win.typing; onActivated: win.requestNewRecording() }
-    Shortcut { sequence: "L"; enabled: !win.typing; onActivated: win.sidebarVisible = !win.sidebarVisible }
-    Shortcut { sequence: "/"; enabled: !win.typing; onActivated: { win.sidebarVisible = true; searchField.forceActiveFocus() } }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { win.sidebarVisible = true; searchField.forceActiveFocus() } }
+    Shortcut { sequence: "L"; enabled: !win.typing; onActivated: win.toggleSidebar() }
+    Shortcut { sequence: "/"; enabled: !win.typing; onActivated: { win.openSidebar(); searchField.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { win.openSidebar(); searchField.forceActiveFocus() } }
     Shortcut { sequence: ","; enabled: !win.typing; onActivated: { backend.refreshAudioSources(); settingsDialog.open() } }
     Shortcut { sequence: "Ctrl+,"; onActivated: { backend.refreshAudioSources(); settingsDialog.open() } }
     Shortcut { sequence: "Left"; enabled: !win.typing && win.stageMode === 1; onActivated: win.seekTo(win.displayPositionMs - 5000) }
@@ -405,6 +427,8 @@ ApplicationWindow {
                 searchField.focus = false
             } else if (transcriptArea.activeFocus) {
                 transcriptArea.focus = false
+            } else if (win.compact && win.drawerOpen) {
+                win.drawerOpen = false
             } else if (win.editMode) {
                 win.editMode = false
             } else if (win.stageMode === 0 && backend.hasUnsavedRecording) {
@@ -419,18 +443,39 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        RowLayout {
+        // Dimmed backdrop behind the overlay sidebar in compact mode.
+        Rectangle {
             anchors.fill: parent
-            spacing: 0
+            z: 1
+            visible: win.compact && win.drawerOpen
+            color: Qt.rgba(0, 0, 0, 0.4)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: win.drawerOpen = false
+            }
+        }
 
-            // Left sidebar: library, search, categories, sort, trash.
+        // Left sidebar: library, search, categories, sort, trash.
+        Rectangle {
+            id: sidebar
+            objectName: "sidebar"
+            z: 2
+            visible: win.sidebarShown
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: win.compact ? Math.min(296, Math.max(220, Math.round(parent.width * 0.78))) : win.sidebarWidth
+            color: win.sidebarColor
+            clip: true
+
             Rectangle {
-                id: sidebar
-                objectName: "sidebar"
-                visible: win.sidebarVisible
-                Layout.preferredWidth: 304
-                Layout.fillHeight: true
-                color: win.sidebarColor
+                visible: win.compact
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 1
+                color: win.borderColor
+            }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -440,19 +485,25 @@ ApplicationWindow {
                     // Sidebar top header.
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 2
 
                         Label {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: "VoiceNote"
                             font.pixelSize: 18
                             font.bold: true
+                            elide: Text.ElideRight
                         }
 
                         ToolButton {
                             objectName: "newRecordingButton"
                             text: "+"
                             font.pixelSize: 18
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            leftPadding: 0
+                            rightPadding: 0
                             enabled: !backend.hasUnsavedRecording
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("New recording (N)")
@@ -465,11 +516,34 @@ ApplicationWindow {
                             objectName: "settingsButton"
                             text: "⚙"
                             font.pixelSize: 16
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            leftPadding: 0
+                            rightPadding: 0
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Settings (,)")
                             Material.roundedScale: theme.radius
                             focusPolicy: Qt.NoFocus
-                            onClicked: { backend.refreshAudioSources(); settingsDialog.open() }
+                            onClicked: {
+                                if (win.compact) win.drawerOpen = false
+                                backend.refreshAudioSources()
+                                settingsDialog.open()
+                            }
+                        }
+
+                        ToolButton {
+                            objectName: "hideSidebarButton"
+                            text: win.compact ? "✕" : "‹"
+                            font.pixelSize: win.compact ? 14 : 20
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            leftPadding: 0
+                            rightPadding: 0
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Hide list (L)")
+                            Material.roundedScale: theme.radius
+                            focusPolicy: Qt.NoFocus
+                            onClicked: win.toggleSidebar()
                         }
                     }
 
@@ -492,6 +566,7 @@ ApplicationWindow {
                         ComboBox {
                             id: categoryFilter
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             Material.roundedScale: theme.radius
                             focusPolicy: Qt.NoFocus
                             model: {
@@ -670,7 +745,11 @@ ApplicationWindow {
                                     hoverEnabled: true
                                     enabled: !backend.hasUnsavedRecording
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: backend.selectRecording(modelData.id)
+                                    onClicked: {
+                                        backend.selectRecording(modelData.id)
+                                        if (win.compact)
+                                            win.drawerOpen = false
+                                    }
                                 }
                             }
                         }
@@ -720,9 +799,20 @@ ApplicationWindow {
                 }
             }
 
+        RowLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            Item {
+                visible: !win.compact && win.sidebarVisible
+                Layout.preferredWidth: win.sidebarWidth
+                Layout.minimumWidth: 0
+                Layout.fillHeight: true
+            }
+
             // Hairline vertical divider.
             Rectangle {
-                visible: win.sidebarVisible
+                visible: !win.compact && win.sidebarVisible
                 Layout.preferredWidth: 1
                 Layout.fillHeight: true
                 color: win.borderColor
@@ -731,6 +821,7 @@ ApplicationWindow {
             // Right main stage.
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 spacing: 0
 
@@ -821,30 +912,35 @@ ApplicationWindow {
                 StackLayout {
                     id: stageStack
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: true
+                    clip: true
                     currentIndex: win.stageMode
 
                     // PAGE 0: Samsung-inspired Recorder view.
                     Item {
+                        id: recorderPage
                         objectName: "recorderPage"
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 28
-                            spacing: 20
+                            anchors.margins: win.compact ? 16 : 28
+                            spacing: win.compact ? 14 : 20
 
                             // Top bar: sidebar toggle (when hidden) + Standard/Interview mode pill.
                             RowLayout {
                                 Layout.fillWidth: true
 
                                 ToolButton {
-                                    visible: !win.sidebarVisible
+                                    id: recorderMenuBtn
+                                    objectName: "recorderMenuButton"
+                                    visible: !win.sidebarShown
                                     text: "☰"
                                     ToolTip.visible: hovered
                                     ToolTip.text: qsTr("Show list (L)")
                                     Material.roundedScale: theme.radius
                                     focusPolicy: Qt.NoFocus
-                                    onClicked: win.sidebarVisible = true
+                                    onClicked: win.openSidebar()
                                 }
 
                                 Item { Layout.fillWidth: true }
@@ -915,6 +1011,11 @@ ApplicationWindow {
                                 }
 
                                 Item { Layout.fillWidth: true }
+
+                                Item {
+                                    visible: !win.sidebarShown
+                                    Layout.preferredWidth: recorderMenuBtn.implicitWidth
+                                }
                             }
 
                             Item { Layout.fillHeight: true; Layout.maximumHeight: 28 }
@@ -989,12 +1090,12 @@ ApplicationWindow {
                             // Bottom 3-slot Samsung-style transport bar.
                             RowLayout {
                                 Layout.alignment: Qt.AlignHCenter
-                                spacing: 36
+                                spacing: Math.max(12, Math.min(36, Math.round((recorderPage.width - 310) * 0.25)))
 
                                 // Left slot: Bookmark (recording) / Discard (paused).
                                 Button {
                                     id: recLeftBtn
-                                    Layout.preferredWidth: 112
+                                    Layout.preferredWidth: win.compact ? 92 : 112
                                     visible: backend.recorderState === "recording" || backend.recorderState === "paused"
                                     text: backend.recorderState === "recording" ? qsTr("Bookmark") : qsTr("Discard")
                                     flat: true
@@ -1054,7 +1155,7 @@ ApplicationWindow {
                                 // Right slot: Stop & Save.
                                 Button {
                                     id: recSaveBtn
-                                    Layout.preferredWidth: 112
+                                    Layout.preferredWidth: win.compact ? 92 : 112
                                     visible: backend.recorderState === "recording" || backend.recorderState === "paused"
                                     text: qsTr("Save")
                                     highlighted: true
@@ -1077,11 +1178,12 @@ ApplicationWindow {
 
                     // PAGE 1: Player & Editor view.
                     Item {
+                        id: playerPage
                         objectName: "playerPage"
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 20
+                            anchors.margins: win.compact ? 14 : 20
                             spacing: 10
 
                             // Header row: toggle list, title, actions.
@@ -1090,22 +1192,25 @@ ApplicationWindow {
                                 spacing: 8
 
                                 ToolButton {
-                                    visible: !win.sidebarVisible
+                                    objectName: "playerMenuButton"
+                                    visible: !win.sidebarShown
                                     text: "☰"
                                     ToolTip.visible: hovered
                                     ToolTip.text: qsTr("Show list (L)")
                                     Material.roundedScale: theme.radius
                                     focusPolicy: Qt.NoFocus
-                                    onClicked: win.sidebarVisible = true
+                                    onClicked: win.openSidebar()
                                 }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     spacing: 2
 
                                     Label {
                                         objectName: "playerTitle"
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         text: win.currentRec && win.currentRec.title ? win.currentRec.title : ""
                                         font.pixelSize: 22
                                         font.bold: true
@@ -1114,6 +1219,8 @@ ApplicationWindow {
 
                                     RowLayout {
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        clip: true
                                         spacing: 10
 
                                         Label {
@@ -1128,9 +1235,12 @@ ApplicationWindow {
                                         }
                                         Label {
                                             visible: !win.isCurrentTrashed && Boolean(win.currentRec && win.currentRec.category)
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
                                             text: win.currentRec ? win.categoryLabel(win.currentRec.category) : ""
                                             font.pixelSize: 12
                                             color: theme.accent
+                                            elide: Text.ElideRight
                                             MouseArea {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
@@ -1271,19 +1381,22 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Inline Edit / Trim toolbar.
+                            // Inline Edit / Trim toolbar (wraps onto two rows on narrow tiles).
                             Rectangle {
                                 visible: win.editMode && !win.isCurrentTrashed
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 52
+                                Layout.preferredHeight: editFlow.implicitHeight + 16
                                 radius: theme.radius
                                 color: win.surfaceColor
                                 border.color: win.borderColor
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
+                                Flow {
+                                    id: editFlow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
                                     spacing: 8
 
                                     Button {
@@ -1300,7 +1413,6 @@ ApplicationWindow {
                                         focusPolicy: Qt.NoFocus
                                         onClicked: win.editKeepSelection = false
                                     }
-                                    Item { Layout.fillWidth: true }
                                     Button {
                                         id: saveCopyBtn
                                         text: qsTr("Save as copy")
@@ -1331,7 +1443,7 @@ ApplicationWindow {
                             RowLayout {
                                 visible: !win.isCurrentTrashed && !win.editMode
                                 Layout.alignment: Qt.AlignHCenter
-                                spacing: 10
+                                spacing: win.compact ? 4 : 10
 
                                 Button {
                                     id: speedBtn
@@ -1386,7 +1498,7 @@ ApplicationWindow {
                             RowLayout {
                                 visible: !win.isCurrentTrashed
                                 Layout.alignment: Qt.AlignHCenter
-                                spacing: 20
+                                spacing: win.compact ? 8 : 20
 
                                 ToolButton {
                                     text: "«"
@@ -1539,6 +1651,7 @@ ApplicationWindow {
 
                                                         Label {
                                                             Layout.fillWidth: true
+                                                            Layout.minimumWidth: 0
                                                             text: modelData.note && modelData.note !== "" ? modelData.note : qsTr("Bookmark")
                                                             elide: Text.ElideRight
                                                             MouseArea {
@@ -1590,7 +1703,7 @@ ApplicationWindow {
                                         anchors.topMargin: 8
                                         spacing: 8
 
-                                        RowLayout {
+                                        Flow {
                                             Layout.fillWidth: true
                                             spacing: 8
 
@@ -1611,8 +1724,6 @@ ApplicationWindow {
                                                     verticalAlignment: Text.AlignVCenter
                                                 }
                                             }
-
-                                            Item { Layout.fillWidth: true }
 
                                             Button {
                                                 visible: transcriptArea.text !== (win.currentRec && win.currentRec.transcript ? win.currentRec.transcript : "")
@@ -1930,7 +2041,7 @@ ApplicationWindow {
         standardButtons: Dialog.Close
 
         ColumnLayout {
-            implicitWidth: 420
+            implicitWidth: Math.max(300, Math.min(420, win.width - 72))
             spacing: 12
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
