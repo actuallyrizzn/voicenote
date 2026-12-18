@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=VoiceNote
+Name[da]=VoiceNote
+Comment=Record, play, trim, bookmark, and transcribe voice memos
+Comment[da]=Optag, afspil, beskær, bogmærk og transskribér stemmememoer
+Exec=voicenote %f
+Icon=voicenote
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
+StartupWMClass=voicenote
